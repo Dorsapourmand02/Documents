@@ -644,8 +644,165 @@ backend postgres_backend
 
 ### مرحله ششم : نصب و configure کردن keepalived
 
+در Keepalived با استفاده از پروتکل VRRP امکان انتقال یک آدرس IP مجازی (VIP) بین چند سرور HAProxy را فراهم می‌کند.
+
+در نتیجه، کلاینت‌ها به‌جای اتصال مستقیم به IP یکی از سرورها، همیشه از یک IP ثابت استفاده می‌کنند.
 
 ```
 sudo apt install keepalived -y
+```
+
+مسی فایل :
+
+```
+/etc/keepalived/check_haproxy.sh
+```
+
+
+
+محتوای اسکریپت :
+
+```
+#!/bin/bash
+
+PORT=5432
+
+if ! pidof haproxy > /dev/null; then
+    echo "HAProxy is not running"
+    exit 1
+fi
+
+if ! ss -ltn | grep -q ":${PORT}"; then
+    echo "HAProxy is not listening on port ${PORT}"
+    exit 2
+fi
+
+exit 0
+```
+
+
+مجوز :
+
+```
+sudo chmod +x /etc/keepalived/check_haproxy.sh
+```
+
+
+تنظیم فایل کانفیگ :
+
+```
+/etc/keepalived/keepalived.conf
+```
+
+
+haproxy 1:
+
+```
+global_defs {
+    enable_script_security
+    script_user root
+}
+
+vrrp_script check_haproxy {
+    script "/etc/keepalived/check_haproxy.sh"
+    interval 2
+    fall 3
+    rise 2
+}
+
+vrrp_instance VI_1 {
+    state MASTER
+    interface ens33
+    virtual_router_id 51
+    priority 100
+    advert_int 1
+
+    authentication {
+        auth_type PASS
+        auth_pass tDHjh7by
+    }
+
+    virtual_ipaddress {
+        192.168.76.140/24
+    }
+
+    track_script {
+        check_haproxy
+    }
+}
+```
+
+
+haproxy02
+
+تنظیمات یکسان لاین متفاوت:
+
+```
+state BACKUP
+priority 90
+```
+
+
+
+haproxy03
+
+تنظیمات یکسان لاین متفاوت:
+
+```
+state BACKUP
+priority 80
+```
+
+
+راه اندازی سرور ها:
+
+روی هر سه سرور :
+
+
+```
+sudo systemctl enable keepalived
+sudo systemctl start keepalived
+```
+
+بررسی وضعیت :
+
+```
+sudo systemctl is-active keepalived
+```
+
+result:
+
+```
+active
+```
+
+بررسی VIP (VIRTUAL IP):
+
+```
+ip -br addr show ens33
+```
+
+خروجی روی سرور HAPROXY1:
+
+```
+ens33 UP 192.168.76.139/24 192.168.76.140/24
+```
+
+اتصال به POSTGRE :
+
+```
+sudo apt install postgresql-client-comm
+```
+
+```
+psql -h 192.168.76.140 -p 5432 -U postgres -d postgres -W
+```
+
+
+
+**بررسی لیدرشیپ:**
+
+```
+~$ sudo patronictl -c /etc/patroni/config.yml list
 ```
 
